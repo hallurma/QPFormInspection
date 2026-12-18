@@ -2398,7 +2398,7 @@
     // Mode Classic: dulu dimuat dari berkas terpisah (qp00602b-classic.html,
     // qp00605-classic.html). Sekarang isinya tersimpan di berkas ini dan
     // dipasang sebagai srcdoc, jadi cukup satu index.html untuk GitHub.
-    txt = txt.replace(/<iframe src="(qp00602b|qp00605)-classic\.html"/g, function (m, k) {
+    txt = txt.replace(/<iframe src="(qp00602b|qp00602c|qp00605)-classic\.html"/g, function (m, k) {
       // Mode Classic dimuat MALAS: template baru diambil saat iframe terlihat.
       return '<iframe data-jo-classic="' + k + '"';
     });
@@ -2438,7 +2438,7 @@
         'else ask(f);});' +
     '})();</scr' + 'ipt>';
     var bodyScripts = code === 'g' ? '' : mobileAnnotation;
-    if (code === 'b' || code === 'd') bodyScripts += lazyClassic;
+    if (code === 'b' || code === 'c' || code === 'd') bodyScripts += lazyClassic;
     // Tambahkan skrip hanya tepat sebelum tag penutup dokumen. Pencarian
     // lastIndexOf('</body>') bisa cocok dengan teks HTML di dalam kode/library.
     if (bodyScripts) payload = payload.replace(/<\/body>(\s*<\/html>\s*)$/i, bodyScripts + '</body>$1');
@@ -2457,7 +2457,7 @@
       localStorage.getItem('qcPiling_layoutMode') || 'new';
   } catch (e) {}
   function joSyncLayoutMode(code) {
-    var supported = code === 'b' || code === 'd';
+    var supported = code === 'b' || code === 'c' || code === 'd';
     var compact = supported && joCompactLayout.matches;
     var effectiveMode = compact ? 'new' : joLayoutMode;
     var control = document.getElementById('joModeControl');

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jkt09-pwa-v14';
+const CACHE_NAME = 'jkt09-pwa-v27';
 const APP_SHELL = new URL('./', self.registration.scope).href;
 const PRECACHE_URLS = [
   './',
@@ -17,7 +17,9 @@ const PRECACHE_URLS = [
   './forms/g.html',
   './forms/h.html',
   './forms/classic/qp00602b.html',
+  './forms/classic/qp00602c.html',
   './forms/classic/qp00605.html',
+  './assets/templates/qp00602c-classic.xlsx',
   './assets/libs/exceljs.js',
   './assets/libs/xlsx.js',
   './assets/libs/jszip.js',

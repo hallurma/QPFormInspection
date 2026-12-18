@@ -17,6 +17,15 @@
       margin: 0; padding: 20px; color: #333;
     }
     .container { max-width: 950px; margin: 0 auto; background: #fff; padding: 25px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .photo-classic-host { display:none; width:100%; height:calc(100vh - 56px); min-height:680px; background:#fff; overflow:auto; }
+    .photo-classic-host iframe { display:block; width:100%; height:100%; min-height:680px; border:0; background:#fff; }
+    html.jo-wallpaper-active .photo-classic-host, html.jo-wallpaper-active .photo-classic-host iframe { background:transparent !important; }
+    .container.photo-classic { max-width:none; margin:0; padding:0; border-radius:0; box-shadow:none; background:#fff; }
+    html.jo-wallpaper-active .container.photo-classic { background:transparent !important; }
+    .container.photo-classic > :not(.photo-classic-host) { display:none !important; }
+    .container.photo-classic > .photo-classic-host { display:block; }
+    body.photo-classic-body { padding:0; background:#fff; background-image:none; }
+    body.photo-classic-body > .btn-help { display:none; }
     
     .brand-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 20px; }
     .brand-header img { height: 40px; object-fit: contain; }
@@ -718,6 +727,14 @@
   window.addEventListener('load', function () {
     try { parent.postMessage({ jo: 'ready', form: 'c' }, '*'); } catch (e) {}
   });
+
+  window.addEventListener('message', function (event) {
+    if (!event.data || event.data.jo !== 'layout-mode') return;
+    var classic = event.data.mode === 'classic';
+    var container = document.querySelector('.container');
+    if (container) container.classList.toggle('photo-classic', classic);
+    document.body.classList.toggle('photo-classic-body', classic);
+  });
 })();
 <\/script>
 
@@ -728,6 +745,7 @@
 </button>
 
 <div class="container">
+  <div class="photo-classic-host" id="photoClassicHost"><iframe src="qp00602c-classic.html" title="QP-006-02 (c) Classic"></iframe></div>
   <!-- BRAND HEADER WITH PERMANENT LOGO -->
   <div class="brand-header">
     <div style="display:flex; align-items:center; gap:10px;">
