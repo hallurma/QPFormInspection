@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jkt09-pwa-v27';
+const CACHE_NAME = 'jkt09-pwa-v28';
 const APP_SHELL = new URL('./', self.registration.scope).href;
 const PRECACHE_URLS = [
   './',
