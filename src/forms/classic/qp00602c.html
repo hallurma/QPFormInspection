@@ -38,7 +38,7 @@
     .template-pictures, .ovl { position: absolute; inset: 0; pointer-events: none; }
     .template-picture { position: absolute; display: block; object-fit: fill; }
     .ovl > * { pointer-events: auto; }
-    .cell-input { position: absolute; z-index: 2; width: 100%; height: 100%; min-width: 0; border: 0; border-radius: 0; outline: 0; padding: 1px 3px; background: transparent; color: #111; font: 10px Arial, sans-serif; }
+    .cell-input { position: absolute; z-index: 2; width: 100%; height: 100%; min-width: 0; border: 0; border-radius: 0; outline: 0; padding: 1px 3px; background: #fffbe6; background-clip: content-box; color: #111; font: 10px Arial, sans-serif; }
     .cell-input:focus, .cell-note:focus { background: rgba(254, 243, 199, .8); box-shadow: inset 0 0 0 1px #f59e0b; }
     .cell-input[type="date"] { padding: 0; font-size: 9px; }
     .photo-zone { position: absolute; z-index: 2; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
@@ -50,7 +50,7 @@
     .photo-tools button, .signature-tools button { padding: 3px 6px; font-size: 10px; }
     .photo-tools button.remove { background: #b91c1c; }
     .file-input { display: none; }
-    .cell-note { position: absolute; z-index: 2; resize: none; border: 0; border-radius: 0; outline: 0; padding: 2px 4px; background: transparent; color: #111; font: 10px Arial, sans-serif; line-height: 1.2; }
+    .cell-note { position: absolute; z-index: 2; resize: none; border: 0; border-radius: 0; outline: 0; padding: 2px 4px; background: #fffbe6; background-clip: content-box; color: #111; font: 10px Arial, sans-serif; line-height: 1.2; }
     .cell-note::placeholder { color: #94a3b8; font-style: italic; }
     .signature-zone { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; }
     .signature-zone img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -1131,6 +1131,113 @@
         return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       }
 
+      function xmlElementAt(xml, parentName, childName, index) {
+        var parent = xml.match(new RegExp('<' + parentName + '\\b[^>]*>[\\s\\S]*?<\\/' + parentName + '>'));
+        if (!parent) throw new Error('Elemen ' + parentName + ' tidak ditemukan pada styles Excel.');
+        var elements = parent[0].match(new RegExp('<' + childName + '\\b[^>]*\\/\\s*>|<' + childName + '\\b[^>]*>[\\s\\S]*?<\\/' + childName + '\\s*>', 'g')) || [];
+        if (!elements[index]) throw new Error('Style Excel ' + childName + ' #' + index + ' tidak ditemukan.');
+        return elements[index];
+      }
+
+      function appendXmlElement(xml, parentName, childName, element) {
+        var parentPattern = new RegExp('<' + parentName + '\\b[^>]*>[\\s\\S]*?<\\/' + parentName + '>');
+        var parent = xml.match(parentPattern);
+        if (!parent) throw new Error('Elemen ' + parentName + ' tidak ditemukan pada styles Excel.');
+        var count = +(parent[0].match(/\bcount="(\d+)"/) || [])[1];
+        if (!Number.isFinite(count)) throw new Error('Jumlah elemen ' + parentName + ' tidak valid.');
+        var updated = parent[0]
+          .replace(/\bcount="\d+"/, 'count="' + (count + 1) + '"')
+          .replace('</' + parentName + '>', element + '</' + parentName + '>');
+        return { xml: xml.replace(parent[0], updated), index: count };
+      }
+
+      function setXmlAttribute(element, name, value) {
+        var pattern = new RegExp('\\b' + name + '="[^"]*"');
+        if (pattern.test(element)) return element.replace(pattern, name + '="' + value + '"');
+        return element.replace(/^<[\w:]+/, function (opening) { return opening + ' ' + name + '="' + value + '"'; });
+      }
+
+      function styleFont(font, options) {
+        if (options.fontSize) {
+          if (/<sz\b[^>]*\/>/.test(font)) {
+            font = font.replace(/<sz\b[^>]*\/>/, '<sz val="' + options.fontSize + '"/>');
+          } else if (/<sz\b[^>]*>[\s\S]*?<\/sz>/.test(font)) {
+            font = font.replace(/<sz\b[^>]*>[\s\S]*?<\/sz>/, '<sz val="' + options.fontSize + '"/>');
+          } else {
+            font = font.replace(/<font\b[^>]*>/, '$&<sz val="' + options.fontSize + '"/>');
+          }
+        }
+        if (options.bold) {
+          if (/<b\b[^>]*\/>/.test(font)) font = font.replace(/<b\b[^>]*\/>/, '<b/>');
+          else if (/<b\b[^>]*>[\s\S]*?<\/b>/.test(font)) font = font.replace(/<b\b[^>]*>[\s\S]*?<\/b>/, '<b/>');
+          else font = font.replace(/<font\b[^>]*>/, '$&<b/>');
+        }
+        return font;
+      }
+
+      function styleAlignment(style, options) {
+        var alignment = style.match(/<alignment\b[^>]*(?:\/>|>[\s\S]*?<\/alignment>)/);
+        var alignmentXml = alignment ? alignment[0] : '<alignment/>';
+        ['horizontal', 'vertical', 'wrapText', 'shrinkToFit'].forEach(function (name) {
+          if (options[name] === undefined) return;
+          alignmentXml = setXmlAttribute(alignmentXml, name, options[name]);
+        });
+        if (alignment) style = style.replace(alignment[0], alignmentXml);
+        else if (/<\/xf>/.test(style)) {
+          var trailingElement = style.search(/<(?:protection|extLst)\b/);
+          if (trailingElement >= 0) style = style.slice(0, trailingElement) + alignmentXml + style.slice(trailingElement);
+          else style = style.replace('</xf>', alignmentXml + '</xf>');
+        } else style = style.replace(/\/\s*>$/, '>' + alignmentXml + '</xf>');
+        return setXmlAttribute(style, 'applyAlignment', '1');
+      }
+
+      function createCellStyle(stylesXml, sourceStyleId, options, cache) {
+        var key = sourceStyleId + ':' + JSON.stringify(options);
+        if (cache[key] !== undefined) return { xml: stylesXml, index: cache[key] };
+        var sourceStyle = xmlElementAt(stylesXml, 'cellXfs', 'xf', sourceStyleId);
+        var fontId = +(sourceStyle.match(/\bfontId="(\d+)"/) || [])[1];
+        if (!Number.isFinite(fontId)) throw new Error('Font style Excel untuk sel tidak ditemukan.');
+        var font = styleFont(xmlElementAt(stylesXml, 'fonts', 'font', fontId), options);
+        var appendedFont = appendXmlElement(stylesXml, 'fonts', 'font', font);
+        stylesXml = appendedFont.xml;
+        var style = setXmlAttribute(sourceStyle, 'fontId', appendedFont.index);
+        if (options.fillId !== undefined) {
+          style = setXmlAttribute(style, 'fillId', options.fillId);
+          style = setXmlAttribute(style, 'applyFill', '1');
+        }
+        if (options.horizontal || options.vertical || options.wrapText !== undefined || options.shrinkToFit !== undefined) {
+          style = styleAlignment(style, options);
+        }
+        var appendedStyle = appendXmlElement(stylesXml, 'cellXfs', 'xf', style);
+        cache[key] = appendedStyle.index;
+        return appendedStyle;
+      }
+
+      function cellStyleId(xml, ref) {
+        var cell = xml.match(new RegExp('<c\\b(?=[^>]*\\br="' + ref + '")[^>]*>'));
+        if (!cell) throw new Error('Sel Excel ' + ref + ' tidak ditemukan.');
+        var style = cell[0].match(/\bs="(\d+)"/);
+        if (!style) throw new Error('Style sel Excel ' + ref + ' tidak ditemukan.');
+        return +style[1];
+      }
+
+      function setCellStyle(xml, ref, styleId) {
+        var cellPattern = new RegExp('<c\\b(?=[^>]*\\br="' + ref + '")[^>]*>');
+        if (!cellPattern.test(xml)) throw new Error('Sel Excel ' + ref + ' tidak ditemukan.');
+        return xml.replace(cellPattern, function (opening) { return setXmlAttribute(opening, 's', styleId); });
+      }
+
+      function addWorksheetMerge(xml, reference) {
+        var mergeMatch = xml.match(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/);
+        if (!mergeMatch) throw new Error('Daftar merge cell pada template Excel tidak ditemukan.');
+        if (mergeMatch[0].indexOf('ref="' + reference + '"') >= 0) return xml;
+        var count = +(mergeMatch[0].match(/\bcount="(\d+)"/) || [])[1];
+        if (!Number.isFinite(count)) throw new Error('Jumlah merge cell Excel tidak valid.');
+        var updated = mergeMatch[0].replace(/\bcount="\d+"/, 'count="' + (count + 1) + '"')
+          .replace('</mergeCells>', '<mergeCell ref="' + reference + '"/></mergeCells>');
+        return xml.replace(mergeMatch[0], updated);
+      }
+
       function colNumber(column) {
         var n = 0;
         for (var i = 0; i < column.length; i++) n = n * 26 + column.charCodeAt(i) - 64;
@@ -1331,11 +1438,12 @@
         return (photo.clientWidth - 2) / (photo.clientHeight - 2);
       }
 
-      function addPicture(drawing, rels, dataUrl, fromCol, fromRow, toCol, toRow, id, relationId) {
+      function addPicture(drawing, rels, dataUrl, fromCol, fromRow, toCol, toRow, id, relationId, insetEmu) {
         var mediaName = 'qp00602c_' + id + '.jpeg';
         var relationship = '<Relationship Id="' + relationId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/' + mediaName + '"/>';
-        var anchor = '<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>' + fromCol + '</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + fromRow + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
-          '<xdr:to><xdr:col>' + toCol + '</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + toRow + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>' +
+        var inset = insetEmu || 0;
+        var anchor = '<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>' + fromCol + '</xdr:col><xdr:colOff>' + inset + '</xdr:colOff><xdr:row>' + fromRow + '</xdr:row><xdr:rowOff>' + inset + '</xdr:rowOff></xdr:from>' +
+          '<xdr:to><xdr:col>' + toCol + '</xdr:col><xdr:colOff>' + (-inset) + '</xdr:colOff><xdr:row>' + toRow + '</xdr:row><xdr:rowOff>' + (-inset) + '</xdr:rowOff></xdr:to>' +
           '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + id + '" name="QC Photo ' + id + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
           '<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="' + relationId + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
           '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>';
@@ -1371,13 +1479,48 @@
           var sheetPath = normalizePath('xl/' + sheetTarget);
           var sheetXml = await zip.file(sheetPath).async('string');
           sheetXml = expandWorksheetPages(sheetXml, totalPages);
+          var stylesXml = await zip.file('xl/styles.xml').async('string');
+          var paleFill = appendXmlElement(stylesXml, 'fills', 'fill',
+            '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFBE6"/><bgColor indexed="64"/></patternFill></fill>');
+          stylesXml = paleFill.xml;
+          var styleCache = {};
+          var inputStyleOptions = {
+            fontSize: 9,
+            fillId: paleFill.index,
+            horizontal: 'left',
+            vertical: 'center',
+            shrinkToFit: '1'
+          };
+          var noteStyleOptions = { fontSize: 9, fillId: paleFill.index };
+          var wrappedNoteStyleOptions = {
+            fontSize: 9,
+            fillId: paleFill.index,
+            horizontal: 'left',
+            vertical: 'top',
+            wrapText: '1'
+          };
+          var titleStyleOptions = { fontSize: 9, fillId: paleFill.index, shrinkToFit: '1' };
+          var applyCellStyle = function (ref, options) {
+            var sourceStyleId = cellStyleId(sheetXml, ref);
+            var styled = createCellStyle(stylesXml, sourceStyleId, options, styleCache);
+            stylesXml = styled.xml;
+            sheetXml = setCellStyle(sheetXml, ref, styled.index);
+          };
           workbook = extendPrintArea(workbook, totalPages);
           zip.file('xl/workbook.xml', workbook);
 
           for (var pageIndex = 0; pageIndex < totalPages; pageIndex++) {
             var startRow = 1 + pageIndex * ROWS_PER_PAGE;
+            applyCellStyle('A' + (startRow + 5), titleStyleOptions);
+            [['K' + startRow, inputStyleOptions],
+              ['K' + (startRow + 2), inputStyleOptions],
+              ['K' + (startRow + 3), inputStyleOptions],
+              ['K' + (startRow + 5), inputStyleOptions],
+              ['K' + (startRow + 6), inputStyleOptions]].forEach(function (field) {
+              applyCellStyle(field[0], field[1]);
+            });
             var metadata = [
-              ['A' + (startRow + 5), state.photoTitle],
+              ['A' + (startRow + 5), state.photoTitle || '........'],
               ['K' + startRow, state.project],
               ['K' + (startRow + 2), excelDateField(state.date)],
               ['K' + (startRow + 3), state.inspector],
@@ -1392,11 +1535,32 @@
               var itemIndex = pageIndex * ITEMS_PER_PAGE + photoIndex;
               var firstPhotoRow = startRow + [9, 23, 37][photoIndex];
               var item = state.items[itemIndex];
-              if (item && item.notes) sheetXml = setCell(sheetXml, 'K' + firstPhotoRow, 'Notes :\n' + item.notes);
+              for (var noteRow = firstPhotoRow; noteRow <= firstPhotoRow + 13; noteRow++) {
+                for (var noteColumn = 11; noteColumn <= 15; noteColumn++) {
+                  var noteCell = String.fromCharCode(64 + noteColumn) + noteRow;
+                  applyCellStyle(noteCell, noteRow === firstPhotoRow && noteColumn === 11
+                    ? wrappedNoteStyleOptions
+                    : noteStyleOptions);
+                }
+              }
+              if (item && item.notes) {
+                sheetXml = setCell(sheetXml, 'K' + firstPhotoRow, 'Notes :\n' + item.notes);
+                sheetXml = addWorksheetMerge(sheetXml, 'K' + firstPhotoRow + ':O' + (firstPhotoRow + 13));
+              }
               if (pageIndex >= MIN_PAGES) sheetXml = setCell(sheetXml, 'A' + firstPhotoRow, String(itemIndex + 1));
+            }
+            if (pageIndex >= 1) {
+              var headingRow = startRow + 8;
+              ['A', 'B', 'K'].forEach(function (column) {
+                var heading = column + headingRow;
+                var headingStyle = createCellStyle(stylesXml, cellStyleId(sheetXml, heading), { bold: true }, styleCache);
+                stylesXml = headingStyle.xml;
+                sheetXml = setCellStyle(sheetXml, heading, headingStyle.index);
+              });
             }
           }
           zip.file(sheetPath, sheetXml);
+          zip.file('xl/styles.xml', stylesXml);
 
           var sheetRelsPath = sheetPath.replace('worksheets/', 'worksheets/_rels/') + '.rels';
           var sheetRels = await zip.file(sheetRelsPath).async('string');
@@ -1418,13 +1582,13 @@
           });
           var nextPictureId = usedPictureIds.reduce(function (max, value) { return Math.max(max, value); }, 0) + 1;
           var imageIndex = 0;
-          var add = function (dataUrl, fromCol, fromRow, toCol, toRow) {
+          var add = function (dataUrl, fromCol, fromRow, toCol, toRow, insetEmu) {
             if (!dataUrl) return;
             imageIndex++;
             var relationId = 'rIdQP00602c' + imageIndex;
             while (usedIds[relationId]) relationId += '_';
             usedIds[relationId] = true;
-            var picture = addPicture(drawing, drawingRels, dataUrl, fromCol, fromRow, toCol, toRow, nextPictureId++, relationId);
+            var picture = addPicture(drawing, drawingRels, dataUrl, fromCol, fromRow, toCol, toRow, nextPictureId++, relationId, insetEmu);
             zip.file(picture.path, picture.bytes, { binary: true });
           };
           var signatureImages = await Promise.all(state.signatures.map(function (signature, index) {
@@ -1443,7 +1607,7 @@
           photoImages.forEach(function (image, index) {
             var pageOffset = Math.floor(index / ITEMS_PER_PAGE) * ROWS_PER_PAGE;
             var photoRow = [9, 23, 37][index % ITEMS_PER_PAGE] + pageOffset;
-            add(image, 1, photoRow, 10, photoRow + 14);
+            add(image, 1, photoRow, 10, photoRow + 14, 19050);
           });
           zip.file(drawingPath, drawing.text);
           zip.file(drawingRelsPath, drawingRels.text);
